@@ -719,10 +719,21 @@ window.uploadSharedPdf = async function ({ file, title, category }) {
 
 window.deleteSharedPdf = async function (material) {
   if (user !== ADMIN) throw new Error("حذف الملفات مخصص لمسؤول الموقع فقط");
-  const removed = await supabase.storage.from(BUCKET).remove([material.path]);
-  if (removed.error) throw removed.error;
-  const deleted = await supabase.from("materials").delete().eq("id", material.id);
-  if (deleted.error) throw deleted.error;
+  
+  if (material.path) {
+    const { error: storageError } = await supabase.storage.from(BUCKET).remove([material.path]);
+    if (storageError) {
+      console.error("خطأ في حذف الملف من التخزين:", storageError);
+      throw new Error("فشل حذف الملف من السحابة: " + storageError.message);
+    }
+  }
+
+  const { error: dbError } = await supabase.from("materials").delete().eq("id", material.id);
+  if (dbError) {
+    console.error("خطأ في حذف السجل من قاعدة البيانات:", dbError);
+    throw new Error("فشل حذف سجل الملف من قاعدة البيانات: " + dbError.message);
+  }
+
   await loadSharedFiles();
 };
 
