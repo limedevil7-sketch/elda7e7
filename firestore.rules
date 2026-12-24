@@ -67,9 +67,14 @@ service cloud.firestore {
         && request.resource.data.lastSeen == request.time
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['device','browser','region','page','lastSeen'])
       ) || (
-        isAdmin() && (uid.matches('^v_[a-f0-9]{32}$') || (isOwner() && exists(/databases/$(database)/documents/admins/$(uid)) && get(/databases/$(database)/documents/admins/$(uid)).data.role == 'moderator'))
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['kicked'])
+        isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['kicked'])
         && request.resource.data.kicked is bool
+        && (uid.matches('^v_[a-f0-9]{32}$')
+          || (!exists(/databases/$(database)/documents/admins/$(uid))
+            && resource.data.kicked == true && request.resource.data.kicked == false)
+          || (isOwner() && exists(/databases/$(database)/documents/admins/$(uid))
+            && get(/databases/$(database)/documents/admins/$(uid)).data.role == 'moderator'
+            && getAfter(/databases/$(database)/documents/admins/$(uid)).data.active == !request.resource.data.kicked))
       );
       allow delete: if signedIn() && (request.auth.uid == uid || isAdmin());
     }
