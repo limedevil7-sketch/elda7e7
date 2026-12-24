@@ -744,7 +744,9 @@ async function pardonVisitor(targetUid) {
     openAdminMonitor('banned');
   } catch(e) {
     console.error(e);
-    toast('تعذر تنفيذ العفو');
+    toast(e.code==='site/owner-required'?'عفو حسابات المشرفين متاح للمسؤول فقط':
+      e.code==='permission-denied'?'تعذر العفو بسبب صلاحيات الحساب. سجّل الدخول مجددًا.':
+      'تعذر تنفيذ العفو. تحقق من الاتصال وحاول مجددًا.');
   }
 }
 
@@ -1133,9 +1135,17 @@ function watchKicks(uid) {
 }
 
 window.triggerVisitorKick = async function(targetUid, kickState) {
-  if(!targetUid) return;
-  if(/^v_[a-f0-9]{32}$/.test(targetUid)) await updateDoc(doc(db,"sitePresence",targetUid),{kicked:!!kickState});
-  else {if(user!==ADMIN)throw Error("صلاحية المسؤول مطلوبة");await window.setCloudAdminKick(targetUid,!!kickState)}
+  if(!/^[A-Za-z0-9_-]{1,128}$/.test(targetUid))throw Error('Invalid presence ID');
+  if(/^v_[a-f0-9]{32}$/.test(targetUid)){
+    await updateDoc(doc(db,'sitePresence',targetUid),{kicked:!!kickState});return;
+  }
+  if(!kickState){
+    // Older guest records have no administrative account.
+    try{await updateDoc(doc(db,'sitePresence',targetUid),{kicked:false});return}
+    catch(error){if(error.code!=='permission-denied')throw error}
+  }
+  if(user!==ADMIN){const error=Error('صلاحية المسؤول مطلوبة');error.code='site/owner-required';throw error}
+  await window.setCloudAdminKick(targetUid,!!kickState);
 };
 
 let stopRoleWatch=null,stopAdminList=null,stopKickWatch=null;
@@ -1317,7 +1327,7 @@ window.watchSitePresence = function (onRows, onError) {
     const latestByName = new Map();
     Array.from(new Map([...documents,...bannedDocuments].map(d=>[d.id,d])).values()).map(function (item) {
       const data = item.data({ serverTimestamps: "estimate" });
-      return { ...data, lastSeen: data.lastSeen?.toMillis?.() || 0 };
+      return { ...data, uid: /^[A-Za-z0-9_-]{1,128}$/.test(item.id) ? item.id : '', lastSeen: data.lastSeen?.toMillis?.() || 0 };
     }).filter(function (item) { return item.kicked === true || (item.lastSeen > 0 && item.lastSeen >= cutoff); })
       .forEach(function (item) {
         const key = String(item.uid || item.username || Math.random());
