@@ -3,13 +3,14 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function rolePath() { return /databases/$(database)/documents/admins/$(request.auth.uid); }
+    function adminDoc() { return get(rolePath()).data; }
     function isAdmin() {
-      return signedIn() && exists(rolePath()) && get(rolePath()).data.active == true
-        && get(rolePath()).data.role in ['owner','moderator']
-        && request.auth.token.siteRole == get(rolePath()).data.role
-        && request.auth.token.siteVersion == get(rolePath()).data.sessionVersion;
+      return signedIn() && exists(rolePath()) && adminDoc().active == true
+        && adminDoc().role in ['owner','moderator']
+        && request.auth.token.siteRole == adminDoc().role
+        && (!('sessionVersion' in adminDoc()) || request.auth.token.siteVersion == adminDoc().sessionVersion);
     }
-    function isOwner() { return isAdmin() && get(rolePath()).data.role == 'owner'; }
+    function isOwner() { return isAdmin() && adminDoc().role == 'owner'; }
     function validPresence() {
       let d = request.resource.data;
       return d.keys().hasOnly(['uid','username','page','lastSeen','device','browser','region','kicked'])
@@ -47,7 +48,7 @@ service cloud.firestore {
       allow update: if isAdmin()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answer','answerBy','answerAt'])
         && request.resource.data.answer is string && request.resource.data.answer.size() <= 1000
-        && request.resource.data.answerBy == get(rolePath()).data.username
+        && request.resource.data.answerBy == adminDoc().username
         && request.resource.data.answerAt is int;
       allow delete: if isAdmin();
     }
@@ -97,7 +98,8 @@ service cloud.firestore {
           && request.resource.data.uid is string
           && request.resource.data.uid.matches('^v_[a-f0-9]{32}$')
           && request.resource.data.visitorKey == request.resource.data.uid
-          && request.resource.data.actor.matches('^زائر \\(v_[a-f0-9]{6}\\)$')
+          && request.resource.data.actor is string
+          && request.resource.data.actor.size() <= 40
         )
         && request.resource.data.keys().hasOnly(['uid','visitorKey','page','actor','device','browser','region','action','target','details','createdAt'])
         && request.resource.data.visitorKey is string && request.resource.data.visitorKey.size() <= 128
