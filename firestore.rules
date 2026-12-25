@@ -84,23 +84,33 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['enabled','message','updatedBy','updatedAt'])
         && request.resource.data.enabled is bool
         && request.resource.data.message is string && request.resource.data.message.size() <= 160
-        && request.resource.data.updatedBy == 'lime_devil'
+        && request.resource.data.updatedBy is string && request.resource.data.updatedBy.size() <= 80
         && request.resource.data.updatedAt is timestamp;
       allow delete: if false;
     }
     match /activityLogs/{eventId} {
       allow read: if isAdmin();
-      allow create: if isAdmin()
-        && request.resource.data.keys().hasOnly(['uid','actor','device','browser','region','action','target','details','createdAt'])
-        && request.resource.data.uid == request.auth.uid
+      allow create: if (
+          isAdmin()
+          && request.resource.data.uid == request.auth.uid
+        ) || (
+          request.auth == null
+          && request.resource.data.uid is string
+          && request.resource.data.uid.matches('^v_[a-f0-9]{32}$')
+          && request.resource.data.visitorKey == request.resource.data.uid
+          && request.resource.data.actor.matches('^زائر \\(v_[a-f0-9]{6}\\)$')
+        )
+        && request.resource.data.keys().hasOnly(['uid','visitorKey','page','actor','device','browser','region','action','target','details','createdAt'])
+        && request.resource.data.visitorKey is string && request.resource.data.visitorKey.size() <= 128
+        && request.resource.data.page is string && request.resource.data.page.size() <= 160
         && request.resource.data.actor is string && request.resource.data.actor.size() <= 120
         && request.resource.data.device is string && request.resource.data.device.size() <= 80
         && request.resource.data.browser is string && request.resource.data.browser.size() <= 80
         && request.resource.data.region is string && request.resource.data.region.size() <= 80
-        && request.resource.data.action is string && request.resource.data.action.size() <= 50
+        && request.resource.data.action in ['page_view','subject_open','pdf_open','pdf_download','question_attempt','question_success','question_failed','login_success','login_failed','logout','pdf_upload_attempt','pdf_upload_success','pdf_upload_failed','pdf_upload_denied','pdf_delete_attempt','pdf_delete_success','pdf_delete_failed','pdf_delete_denied','reply_attempt','reply_success','reply_failed']
         && request.resource.data.target is string && request.resource.data.target.size() <= 160
         && request.resource.data.details is map && request.resource.data.details.size() <= 5
-        && request.resource.data.createdAt is timestamp;
+        && request.resource.data.createdAt == request.time;
       allow update, delete: if false;
     }
     match /{document=**} { allow read, write: if false; }
