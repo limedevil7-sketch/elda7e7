@@ -1,3 +1,111 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function rolePath() { return /databases/$(database)/documents/admins/$(request.auth.uid); }
+    function isAdmin() {
+      return signedIn() && exists(rolePath()) && get(rolePath()).data.active == true
+        && get(rolePath()).data.role in ['owner','moderator']
+        && request.auth.token.siteRole == get(rolePath()).data.role
+        && request.auth.token.siteVersion == get(rolePath()).data.sessionVersion;
+    }
+    function isOwner() { return isAdmin() && get(rolePath()).data.role == 'owner'; }
+    function validPresence() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['uid','username','page','lastSeen','device','browser','region','kicked'])
+        && d.uid is string && d.username is string && d.username.size() <= 80
+        && d.page is string && d.page.size() <= 160 && d.lastSeen is timestamp
+        && d.device is string && d.device.size() <= 80
+        && d.browser is string && d.browser.size() <= 80
+        && d.region is string && d.region.size() <= 80
+        && d.get('kicked', false) is bool;
+    }
+    match /admins/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isOwner());
+      allow list: if isOwner();
+      allow update: if isOwner() && uid != request.auth.uid
+        && resource.data.role == 'moderator'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active'])
+        && request.resource.data.active is bool;
+      allow create, delete: if false;
+    }
+    match /questions/{questionId} {
+      allow read: if true;
+      allow create: if (request.auth == null || isAdmin())
+        && request.resource.data.keys().hasOnly(['title','category','author','authorUid','time','answer','answerBy','answerAt','admin'])
+        && request.resource.data.title is string && request.resource.data.title.size() >= 5
+        && request.resource.data.title.size() <= 1000
+        && request.resource.data.category is string && request.resource.data.category.size() <= 100
+        && request.resource.data.author is string && request.resource.data.author.size() <= 80
+        && ((request.auth == null && request.resource.data.authorUid == '' && request.resource.data.author == 'زائر')
+          || (isAdmin() && request.resource.data.authorUid == request.auth.uid))
+        && request.resource.data.time is int
+        && request.resource.data.time >= request.time.toMillis() - 300000
+        && request.resource.data.time <= request.time.toMillis() + 300000
+        && request.resource.data.answer == '' && request.resource.data.answerBy == ''
+        && request.resource.data.answerAt == 0 && request.resource.data.admin == false;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answer','answerBy','answerAt'])
+        && request.resource.data.answer is string && request.resource.data.answer.size() <= 1000
+        && request.resource.data.answerBy == get(rolePath()).data.username
+        && request.resource.data.answerAt is int;
+      allow delete: if isAdmin();
+    }
+    match /sitePresence/{uid} {
+      allow get: if uid.matches('^v_[a-f0-9]{32}$') || (signedIn() && (request.auth.uid == uid || isAdmin()));
+      allow list: if isAdmin();
+      allow create: if validPresence() && request.resource.data.uid == uid
+        && request.resource.data.get('kicked', false) == false && request.resource.data.lastSeen == request.time
+        && ((isAdmin() && request.auth.uid == uid) || (request.auth == null && uid.matches('^v_[a-f0-9]{32}$') && request.resource.data.username == 'زائر'));
+      allow update: if (
+        isAdmin() && request.auth.uid == uid && validPresence()
+        && request.resource.data.uid == uid
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['kicked'])
+      ) || (
+        request.auth == null && uid.matches('^v_[a-f0-9]{32}$') && resource.data.get('kicked',false) == false
+        && validPresence() && request.resource.data.uid == uid && request.resource.data.username == 'زائر'
+        && request.resource.data.lastSeen == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['device','browser','region','page','lastSeen'])
+      ) || (
+        isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['kicked'])
+        && request.resource.data.kicked is bool
+        && (uid.matches('^v_[a-f0-9]{32}$')
+          || (!exists(/databases/$(database)/documents/admins/$(uid))
+            && resource.data.kicked == true && request.resource.data.kicked == false)
+          || (isOwner() && exists(/databases/$(database)/documents/admins/$(uid))
+            && get(/databases/$(database)/documents/admins/$(uid)).data.role == 'moderator'
+            && getAfter(/databases/$(database)/documents/admins/$(uid)).data.active == !request.resource.data.kicked))
+      );
+      allow delete: if signedIn() && (request.auth.uid == uid || isAdmin());
+    }
+    match /siteSettings/maintenance {
+      allow read: if true;
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly(['enabled','message','updatedBy','updatedAt'])
+        && request.resource.data.enabled is bool
+        && request.resource.data.message is string && request.resource.data.message.size() <= 160
+        && request.resource.data.updatedBy == 'lime_devil'
+        && request.resource.data.updatedAt is timestamp;
+      allow delete: if false;
+    }
+    match /activityLogs/{eventId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['uid','actor','device','browser','region','action','target','details','createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.actor is string && request.resource.data.actor.size() <= 120
+        && request.resource.data.device is string && request.resource.data.device.size() <= 80
+        && request.resource.data.browser is string && request.resource.data.browser.size() <= 80
+        && request.resource.data.region is string && request.resource.data.region.size() <= 80
+        && request.resource.data.action is string && request.resource.data.action.size() <= 50
+        && request.resource.data.target is string && request.resource.data.target.size() <= 160
+        && request.resource.data.details is map && request.resource.data.details.size() <= 5
+        && request.resource.data.createdAt is timestamp;
+      allow update, delete: if false;
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
@@ -656,7 +764,7 @@ const CATS=[
   'constitutional':'<path d="M12 3v17m-5 1h10M4 8h16M7 8l-3 7h6L7 8Zm10 0-3 7h6l-3-7Z"/><path d="M4 15c0 2 6 2 6 0m4 0c0 2 6 2 6 0"/>',
   'penal':'<path d="m5 8 5-5 6 6-5 5-6-6Zm8 4 7 7m-15 2h10M4 9l7 7m4-12 3 3"/>',
   'اقتصاد':'<path d="M4 20h16M6 17v-4m5 4V9m5 8V5m-12 5 5-4 4 1 6-5"/>',
-  'مصطلحات':'<path d="M4 5h6c2 0 3 1 3 3v12c0-2-1-3-3-3H4V5Zm16 0h-4c-2 0-3 1-3 3m0 12c0-2 1-3 3-3h4V5"/><path d="M6.5 9h4m-4 3h4m5.5-3h2.5m-2.5 3h2.5"/>'
+  'مصطلحات':'<path d="M4 5h6c2 0 3 1 3 3v12c0-2-1-3-3-3H4V5Zm16 0h-4c2 0-3 1-3 3m0 12c0-2 1-3 3-3h4V5"/><path d="M6.5 9h4m-4 3h4m5.5-3h2.5m-2.5 3h2.5"/>'
 };
 function courseIcon(id){return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">'+(COURSE_ICONS[id]||'')+'</svg>'}
 // Lecture categories keep their original storage keys. Review keys have their own namespace.
@@ -675,7 +783,23 @@ fetch('https://ipapi.co/json/').then(r=>r.json()).then(d=>{if(d && (d.region || 
 
 function getClientPlatformInfo(){const ua=navigator.userAgent;let device='كمبيوتر مكتبي';if(/iPhone|iPad|iPod/i.test(ua)){device='آيفون (iPhone)';}else if(/Android/i.test(ua)){device='هاتف أندرويد (Android)';}else if(/Mobi/i.test(ua)){device='هاتف محمول';}let browser='غير معروف';if(/Firefox|FxiOS/.test(ua))browser='Mozilla Firefox';else if(ua.indexOf('SamsungBrowser')>-1)browser='Samsung Internet';else if(ua.indexOf('Opera')>-1||ua.indexOf('OPR')>-1)browser='Opera';else if(ua.includes('Edg/')||ua.includes('EdgiOS/')||ua.includes('Edge/'))browser='Microsoft Edge';else if(/Chrome|CriOS/.test(ua))browser='Google Chrome';else if(ua.indexOf('Safari')>-1)browser='Apple Safari';return {device, browser, region: cachedRegion};}
 
-window.pendingSiteActivity=[];function recordActivity(action,target='',details={}){if(!user||!window.firebaseUid)return;const pInfo=getClientPlatformInfo();const actorLabel=user?(user==='lime_devil'?'مسؤول: '+user:'مشرف: '+user):('زائر');const row={actor:actorLabel,device:pInfo.device,browser:pInfo.browser,region:pInfo.region,action:String(action).slice(0,50),target:String(target||'').slice(0,160),details};if(window.writeSiteActivity&&window.firebaseUid){window.writeSiteActivity(row).catch(()=>{})}else{window.pendingSiteActivity.push(row);if(window.pendingSiteActivity.length>200)window.pendingSiteActivity.shift()}}window.recordSiteActivity=recordActivity;window.addEventListener('hashchange',()=>{recordActivity('page_view',location.hash.slice(1)||'home');window.updateVisitorPresence?.()});function toast(s){const t=$('toast');t.textContent=s;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2600)}
+window.pendingSiteActivity=[];
+function recordActivity(action,target='',details={}){
+  const pInfo=getClientPlatformInfo();
+  const visitorKey=(typeof visitorId==='function'&&!user)?visitorId():(window.firebaseUid||'guest');
+  const actorLabel=user?(user==='lime_devil'?'مسؤول: '+user:'مشرف: '+user):('زائر ('+String(visitorKey).slice(0,8)+')');
+  const page=location.hash.slice(1)||'home';
+  const row={actor:actorLabel,visitorKey,page,device:pInfo.device,browser:pInfo.browser,region:pInfo.region,action:String(action).slice(0,50),target:String(target||'').slice(0,160),details};
+  if(window.writeSiteActivity&&(window.firebaseAuthReady||window.allowGuestLogs)){
+    window.writeSiteActivity(row).catch(()=>{});
+  }else{
+    window.pendingSiteActivity.push(row);
+    if(window.pendingSiteActivity.length>200)window.pendingSiteActivity.shift();
+  }
+}
+window.recordSiteActivity=recordActivity;
+window.addEventListener('hashchange',()=>{recordActivity('page_view',location.hash.slice(1)||'home');window.updateVisitorPresence?.()});
+function toast(s){const t=$('toast');t.textContent=s;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2600)}
 
 let adminMonitorUnsubscribe=null,adminPresenceCountUnsubscribe=null,adminPresenceRows=[],adminPresenceReady=false,adminLogRows=[],adminLogCursor=null,adminLogHasMore=true,adminLogLoadingOlder=false,maintenanceModeEnabled=false,maintenanceKnown=false,maintenancePreview=false;
 
@@ -706,7 +830,7 @@ function renderAdminMonitorRows(kind,rows){
     if(kind==='online'){
       return `<article class="admin-monitor-row">
         <b><i class="online-dot"></i>${esc(r.username||'زائر')}</b>
-        <span><span class="log-device-badge">📍 المنطقة التقريبية: ${esc(r.region||'غير محدد')} &nbsp;|&nbsp; 📱 الجهاز: ${esc(r.device||'جهاز')} &nbsp;|&nbsp; 🌐 المتصفح: ${esc(r.browser||'متصفح')}</span></span>
+        <span><span class="log-device-badge">📄 الصفحة: ${esc(r.page||'home')} &nbsp;|&nbsp; 📍 المنطقة التقريبية: ${esc(r.region||'غير محدد')} &nbsp;|&nbsp; 📱 الجهاز: ${esc(r.device||'جهاز')} &nbsp;|&nbsp; 🌐 المتصفح: ${esc(r.browser||'متصفح')}</span></span>
         <div style="display:flex;gap:6px;align-items:center;">
           <small>${Math.max(0,Math.floor((Date.now()-r.lastSeen)/1000))} ث</small>
           <button class="btn small" style="background:rgba(255,107,107,0.15);border-color:#ff6b6b55;color:#ff8888;" ${r.uid===window.firebaseUid||String(r.username||'').startsWith('مسؤول الموقع:')||(user!==ADMIN&&!String(r.uid).startsWith('v_'))?'disabled':''} onclick="kickVisitor('${r.uid}')">طرد</button>
@@ -720,8 +844,8 @@ function renderAdminMonitorRows(kind,rows){
         <button class="btn small gold" onclick="pardonVisitor('${r.uid}')">عفو</button>
       </article>`;
     }
-    if(kind==='details')return`<article class="admin-monitor-row"><b>${esc(r.actor||'زائر')}</b><span><span class="log-device-badge">📱 ${esc(r.device||'كمبيوتر')} &nbsp;|&nbsp; 🌐 ${esc(r.browser||'Google Chrome')} &nbsp;|&nbsp; 📍 ${esc(r.region||'غير محدد')}</span></span><small>نشط الآن</small></article>`;
-    return`<article class="admin-monitor-row"><b>${esc(r.actor||'زائر')}</b><span>${esc(activityNames[r.action]||r.action)}: ${esc(r.target||'—')}</span><small>${new Date(r.createdAt||Date.now()).toLocaleTimeString('ar-EG')}</small></article>`;
+    if(kind==='details')return`<article class="admin-monitor-row"><b>${esc(r.actor||'زائر')}</b><span><span class="log-device-badge">📄 ${esc(r.page||'home')} &nbsp;|&nbsp; 📱 ${esc(r.device||'كمبيوتر')} &nbsp;|&nbsp; 🌐 ${esc(r.browser||'Google Chrome')} &nbsp;|&nbsp; 📍 ${esc(r.region||'غير محدد')}</span></span><small>نشط الآن</small></article>`;
+    return`<article class="admin-monitor-row"><b>${esc(r.actor||'زائر')}</b><span>${esc(activityNames[r.action]||r.action)}: ${esc(r.target||'—')}${r.page?' · '+esc(r.page):''}</span><small>${new Date(r.createdAt||Date.now()).toLocaleTimeString('ar-EG')}</small></article>`;
   }).join('')+(kind==='logs'&&adminLogHasMore?`<button class="btn small" style="display:block;margin:12px auto" onclick="loadOlderAdminLogs()" ${adminLogLoadingOlder?'disabled':''}>${adminLogLoadingOlder?'جارٍ التحميل…':'تحميل سجلات أقدم'}</button>`:'');
 }
 
@@ -1062,6 +1186,8 @@ window.sharedFiles = [];
 window.firebaseReady = false;
 window.firebaseIsAdmin = false;
 window.firebaseUid = "";
+window.firebaseAuthReady = false;
+window.allowGuestLogs = true;
 
 function status(message, state) {
   const el = document.getElementById("firebaseStatus");
@@ -1169,6 +1295,7 @@ window.secureAdminSignOut=async function(){
   try{const sb=await supabaseInit;await sb.auth.signOut({scope:'local'})}catch(error){}
   await signOut(auth);
   window.firebaseUid="";
+  window.firebaseAuthReady=false;
   clearInterval(presenceInterval);
   presenceInterval=setInterval(()=>window.updateVisitorPresence?.(),20000);
   window.updateVisitorPresence?.();
@@ -1185,7 +1312,7 @@ window.secureAdminSignIn=async function(username,password){
       ||token.claims.siteVersion!==profile.sessionVersion||normalizeUsername(profile.username)!==normalizeUsername(username))
       throw siteAuthError('site/roles-not-configured');
   }catch(error){try{await window.secureAdminSignOut()}catch(signOutError){}throw error}
-  window.firebaseUid=credential.user.uid;window.applyVerifiedAdmin(profile);
+  window.firebaseUid=credential.user.uid;window.firebaseAuthReady=true;window.applyVerifiedAdmin(profile);
   if(profile.role==='owner'){
     try{
       const sb=await supabaseInit;
@@ -1225,7 +1352,7 @@ function showStaffBan(roleRef){
 }
 async function handleAuthUser(current){
   stopAdminWatches();
-  window.cloudAdmins={};window.firebaseIsAdmin=false;window.firebaseUid="";
+  window.cloudAdmins={};window.firebaseIsAdmin=false;window.firebaseUid="";window.firebaseAuthReady=false;
   if(!current||current.isAnonymous){
     window.clearVerifiedAdmin?.();
     if(current?.isAnonymous)await signOut(auth);
@@ -1242,7 +1369,11 @@ async function handleAuthUser(current){
     if(profile?.role==='moderator'&&profile.active===false){showStaffBan(roleRef);return}
     if(!validProfile(profile)||token.claims.siteRole!==profile.role||!profile.sessionVersion
       ||token.claims.siteVersion!==profile.sessionVersion){window.clearVerifiedAdmin?.();return}
-    window.firebaseUid=current.uid;window.firebaseIsAdmin=true;window.applyVerifiedAdmin(profile);
+    window.firebaseUid=current.uid;window.firebaseIsAdmin=true;window.firebaseAuthReady=true;window.applyVerifiedAdmin(profile);
+    if(window.pendingSiteActivity?.length){
+      const queued=window.pendingSiteActivity.splice(0,window.pendingSiteActivity.length);
+      queued.forEach(ev=>{window.writeSiteActivity?.(ev).catch(()=>{})});
+    }
     if(profile.role==='moderator')window.cloudAdmins[current.uid]={...profile,kicked:false};
     stopRoleWatch=onSnapshot(roleRef,{includeMetadataChanges:true},function(roleSnap){
       if(roleSnap.metadata.fromCache)return;
@@ -1283,9 +1414,11 @@ function initCloudAdmins(){
 }
 
 window.writeSiteActivity = function (event) {
-  if (!auth.currentUser) return Promise.reject(new Error("Firebase session is not ready"));
+  const actorUid = auth.currentUser?.uid || visitorId();
   return addDoc(collection(db, "activityLogs"), {
-    uid: auth.currentUser.uid,
+    uid: actorUid,
+    visitorKey: String(event.visitorKey || actorUid).slice(0, 128),
+    page: String(event.page || "home").slice(0, 160),
     actor: String(event.actor || "زائر").slice(0, 120),
     device: String(event.device || "كمبيوتر").slice(0, 80),
     browser: String(event.browser || "متصفح").slice(0, 80),
@@ -1437,12 +1570,14 @@ try {
   });
   if(current?.isAnonymous)await signOut(auth);
   window.firebaseUid = auth.currentUser && !auth.currentUser.isAnonymous ? auth.currentUser.uid : "";
+  window.firebaseAuthReady = !!auth.currentUser && !auth.currentUser.isAnonymous;
   window.firebaseIsAdmin = !!user;
   window.renderAuth?.();
   
   // The authentication observer watches the current user.
 
   window.updateVisitorPresence?.();
+  recordActivity('page_view', location.hash.slice(1) || 'home');
   clearInterval(presenceInterval);
   presenceInterval = setInterval(() => { window.updateVisitorPresence?.(); }, 20000);
 
