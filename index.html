@@ -678,7 +678,7 @@ function getClientPlatformInfo(){const ua=navigator.userAgent;let device='كمب
 window.pendingSiteActivity=[];
 function recordActivity(action,target='',details={}){
   const pInfo=getClientPlatformInfo();
-  const visitorKey=(typeof visitorId==='function'&&!user)?visitorId():(window.firebaseUid||'guest');
+  const visitorKey=(!user&&typeof window.getVisitorId==='function')?window.getVisitorId():(window.firebaseUid||'guest');
   const actorLabel=user?(user==='lime_devil'?'مسؤول: '+user:'مشرف: '+user):('زائر ('+String(visitorKey).slice(0,8)+')');
   const page=location.hash.slice(1)||'home';
   const row={actor:actorLabel,visitorKey,page,device:pInfo.device,browser:pInfo.browser,region:pInfo.region,action:String(action).slice(0,50),target:String(target||'').slice(0,160),details};
@@ -1117,6 +1117,7 @@ function visitorId(){
   }
   return guestId;
 }
+window.getVisitorId = visitorId;
 window.updateVisitorPresence = function () {
   const current=auth.currentUser, p=getClientPlatformInfo();
   const page=(location.hash.slice(1)||'home').slice(0,160);
