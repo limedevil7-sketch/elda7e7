@@ -576,6 +576,28 @@ body:after { animation-delay:-8s }
 @media(prefers-reduced-motion:reduce){.orb:after,.hero-art:before,.orbit-tag,.section-head .micro:before{animation:none!important}html{scroll-behavior:auto}}
 </style>
 
+<style id="desktop-performance">
+@media (min-width:801px) and (prefers-reduced-motion:no-preference) {
+  /* Keep desktop scrolling responsive by stopping decorative motion and paint-heavy blur loops. */
+  html { scroll-behavior:auto }
+  body::before,body::after,.seal::after,.hero::after,.hero-art::before,
+  .hero-art .orb,.hero-art .orb::after,.hero-art .orbit-tag,
+  .hero-art .orb-inner span,.section-head .micro::before,
+  .creator-credit,.creator-credit i,.contact-creator svg,
+  .reveal.visible,.course:focus-visible .icon,.course:hover .icon {
+    animation:none!important;
+  }
+  .nav {
+    -webkit-backdrop-filter:none;
+    backdrop-filter:none;
+    background:rgba(9,14,22,.96);
+  }
+  .modal-back,.admin-monitor-backdrop {
+    -webkit-backdrop-filter:none;
+    backdrop-filter:none;
+  }
+}
+</style>
 </head>
 <body>
 <a class="skip-link" href="#home">انتقل إلى المحتوى</a><nav class="nav" aria-label="التنقل الرئيسي"><div class="wrap" style="display:flex;align-items:center;justify-content:space-between"><a class="brand" href="#home"><div class="seal">العرباوي</div><div><b>ويبسايت الدحيح</b><small id="brandUniversityName">كلية الحقوق · جامعة المنوفية</small></div></a><button class="menu-toggle" id="menuToggle" type="button" aria-expanded="false" aria-controls="mainMenu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>القائمة</span></button><div class="navright" id="mainMenu"><a class="navlink" href="#subjects">المواد الدراسية</a><a class="navlink" href="#final-reviews">مراجعات الفاينل</a><a class="navlink" href="#questions">الأسئلة والاستفسارات</a><span id="userSlot"></span><button class="btn small" id="authBtn" onclick="openAuth()">تسجيل الدخول للمشرفين</button></div></div></nav>
@@ -608,7 +630,7 @@ body:after { animation-delay:-8s }
 </main>
 <footer class="footer wrap">
   <span id="footerSiteName">ويبسايت الدحيح · مساحة تعليمية لطلاب حقوق المنوفية</span>
-  <div class="contributor-strip" aria-label="إشراف وإعداد الموقع"><article class="contributor-person"><div class="contributor-portrait"><img src="./images/shaimaa-photo.jpg" alt="صورة الدكتورة شيماء صبري الشورى" loading="lazy"></div><div class="contributor-copy"><strong>أ. د. شيماء صبري الشورى</strong><small>المحامية والمحاضرة القانونية</small></div></article><article class="contributor-person"><div class="contributor-portrait"><img src="./images/seif-photo.jpg" alt="صورة الطالب سيف العرباوي" loading="lazy"></div><div class="contributor-copy"><strong>الأستاذ سيف العرباوي</strong><small>إعداد وتطوير منصة الدحيح</small></div></article></div>
+  <div class="contributor-strip" aria-label="إشراف وإعداد الموقع"><article class="contributor-person"><div class="contributor-portrait"><img src="./images/shaimaa-photo.jpg" alt="صورة الدكتورة شيماء صبري الشورى" loading="lazy"></div><div class="contributor-copy"><strong>أ. د. شيماء صبري الشورى</strong><small>المحامية والمحاضرة القانونية</small></div></article><article class="contributor-person"><div class="contributor-portrait"><img src="./images/seif-photo.jpg" alt="صورة الطالب سيف العرباوي" loading="lazy"></div><div class="contributor-copy"><strong>الطالب سيف العرباوي</strong><small>إعداد وتطوير منصة الدحيح</small></div></article></div>
   <span class="footer-actions">
     <span class="creator-credit"><i aria-hidden="true">✦</i> من صنع سيف العرباوي</span>
     <span class="creator-credit"><i aria-hidden="true">✦</i> تحت رعاية مؤسسة المتميزون</span>
