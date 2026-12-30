@@ -608,7 +608,7 @@ body:after { animation-delay:-8s }
 </main>
 <footer class="footer wrap">
   <span id="footerSiteName">ويبسايت الدحيح · مساحة تعليمية لطلاب حقوق المنوفية</span>
-  <div class="contributor-strip" aria-label="إشراف وإعداد الموقع"><article class="contributor-person"><div class="contributor-portrait"><img src="./images/shaimaa-photo.jpg" alt="صورة الدكتورة شيماء صبري الشورى" loading="lazy"></div><div class="contributor-copy"><strong>أ. د. شيماء صبري الشورى</strong><small>المحامية والمحاضرة القانونية</small></div></article><article class="contributor-person"><div class="contributor-portrait"><img src="./images/seif-photo.jpg" alt="صورة الطالب سيف العرباوي" loading="lazy"></div><div class="contributor-copy"><strong>الاستاذ سيف العرباوي</strong><small>إعداد وتطوير منصة الدحيح</small></div></article></div>
+  <div class="contributor-strip" aria-label="إشراف وإعداد الموقع"><article class="contributor-person"><div class="contributor-portrait"><img src="./images/shaimaa-photo.jpg" alt="صورة الدكتورة شيماء صبري الشورى" loading="lazy"></div><div class="contributor-copy"><strong>أ. د. شيماء صبري الشورى</strong><small>المحامية والمحاضرة القانونية</small></div></article><article class="contributor-person"><div class="contributor-portrait"><img src="./images/seif-photo.jpg" alt="صورة الطالب سيف العرباوي" loading="lazy"></div><div class="contributor-copy"><strong>الطالب سيف العرباوي</strong><small>إعداد وتطوير منصة الدحيح</small></div></article></div>
   <span class="footer-actions">
     <span class="creator-credit"><i aria-hidden="true">✦</i> من صنع سيف العرباوي</span>
     <span class="creator-credit"><i aria-hidden="true">✦</i> تحت رعاية مؤسسة المتميزون</span>
@@ -1006,8 +1006,8 @@ window.kickMod=async function(key){
   if(!isOwner())return toast('الطرد متاح للمالك فقط');
   try{if(!window.setCloudAdminKick)throw new Error('خدمة الإدارة غير متصلة');
     await window.setCloudAdminKick(key, true);
-    toast('تم طرد حساب المشرف سحابياً بنجاح');
-  }catch(error){console.error(error);toast('تعذر طرد حساب المشرف؛ تحقق من اتصال وظائف الإدارة')}
+    toast('تم تعليق حساب المشرف حتى العفو عنه');
+  }catch(error){console.error(error);toast(error.message||'تعذر تعليق حساب المشرف')}
 };
 
 window.pardonMod=async function(key){
@@ -1327,8 +1327,27 @@ window.secureAdminSignIn=async function(username,password){
 };
 window.setCloudAdminKick=async function(uid,kicked){
   if(!isOwner())throw new Error('صلاحية المالك مطلوبة');
-  const callable=httpsCallable(getFunctions(app),'setModeratorStatus');
-  await callable({uid,active:!kicked});
+  const active=!kicked;
+  const adminRef=doc(db,'admins',uid);
+  const adminSnap=await getDocFromServer(adminRef);
+  if(!adminSnap.exists()||adminSnap.data().role!=='moderator')throw new Error('حساب المشرف غير موجود');
+  const profile=adminSnap.data();
+  if(active){
+    const expected=window.MODERATOR_SCHOOL_BY_USERNAME?.[profile.username];
+    if(!expected||profile.university!==expected)throw new Error('عيّن الجامعة الصحيحة للمشرف قبل العفو عنه');
+    const adminsSnap=await getDocs(collection(db,'admins'));
+    const anotherActive=adminsSnap.docs.some(item=>item.id!==uid&&item.data().role==='moderator'
+      &&item.data().active===true&&item.data().university===profile.university);
+    if(anotherActive)throw new Error('يوجد مشرف نشط بالفعل لهذه الجامعة');
+  }
+  const presenceRef=doc(db,'sitePresence',uid);
+  const presenceSnap=await getDocFromServer(presenceRef);
+  const batch=writeBatch(db);
+  batch.update(adminRef,{active});
+  if(presenceSnap.exists())batch.update(presenceRef,{kicked:!!kicked});
+  await batch.commit();
+  window.recordSiteActivity?.(kicked?'admin_kick':'admin_pardon',profile.username,{university:profile.university||''});
+  return {uid,active,localFallback:true};
 };
 window.updateCloudAdminPass=async function(uid,password){
   const callable=httpsCallable(getFunctions(app),'resetModeratorPassword');
